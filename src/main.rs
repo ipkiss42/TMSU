@@ -10,6 +10,7 @@ use crate::cli::TmsuOptions;
 
 mod api;
 mod cli;
+mod entities;
 mod errors;
 mod path;
 mod storage;
