@@ -1,3 +1,4 @@
+mod delete;
 mod info;
 mod init;
 mod rename;
@@ -46,6 +47,7 @@ impl TmsuOptions {
     /// CLI entry point, dispatching to subcommands
     pub fn run(self) -> Result<()> {
         match self.cmd {
+            SubCommands::Delete(delete_opts) => delete_opts.execute(&self.global_opts),
             SubCommands::Info(info_opts) => info_opts.execute(&self.global_opts),
             SubCommands::Init(init_opts) => init_opts.execute(),
             SubCommands::Rename(rename_opts) => rename_opts.execute(&self.global_opts),
@@ -55,6 +57,7 @@ impl TmsuOptions {
 
 #[derive(Debug, StructOpt)]
 enum SubCommands {
+    Delete(delete::DeleteOptions),
     Info(info::InfoOptions),
     Init(init::InitOptions),
     Rename(rename::RenameOptions),
@@ -228,6 +231,10 @@ impl str::FromStr for TagOrValueName {
 
         Ok(TagOrValueName { name })
     }
+}
+
+fn extract_names(parsed_names: &[TagOrValueName]) -> Vec<&str> {
+    parsed_names.iter().map(|tovn| &tovn.name as &str).collect()
 }
 
 #[cfg(test)]
