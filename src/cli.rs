@@ -1,6 +1,7 @@
 mod delete;
 mod info;
 mod init;
+mod merge;
 mod rename;
 
 use std::env;
@@ -50,6 +51,7 @@ impl TmsuOptions {
             SubCommands::Delete(delete_opts) => delete_opts.execute(&self.global_opts),
             SubCommands::Info(info_opts) => info_opts.execute(&self.global_opts),
             SubCommands::Init(init_opts) => init_opts.execute(),
+            SubCommands::Merge(merge_opts) => merge_opts.execute(&self.global_opts),
             SubCommands::Rename(rename_opts) => rename_opts.execute(&self.global_opts),
         }
     }
@@ -60,6 +62,7 @@ enum SubCommands {
     Delete(delete::DeleteOptions),
     Info(info::InfoOptions),
     Init(init::InitOptions),
+    Merge(merge::MergeOptions),
     Rename(rename::RenameOptions),
 }
 
