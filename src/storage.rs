@@ -177,6 +177,10 @@ FROM {}",
 
         self.count_params(&sql, Self::NO_PARAMS)
     }
+
+    fn last_inserted_row_id(&mut self) -> u32 {
+        self.tx.last_insert_rowid() as u32
+    }
 }
 
 /// Generate a string such as "?,?,?", with as many placeholders ('?') as requested

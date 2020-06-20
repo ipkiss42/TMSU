@@ -1,3 +1,4 @@
+mod copy;
 mod delete;
 mod info;
 mod init;
@@ -49,6 +50,7 @@ impl TmsuOptions {
     /// CLI entry point, dispatching to subcommands
     pub fn run(self) -> Result<()> {
         match self.cmd {
+            SubCommands::Copy(copy_opts) => copy_opts.execute(&self.global_opts),
             SubCommands::Delete(delete_opts) => delete_opts.execute(&self.global_opts),
             SubCommands::Info(info_opts) => info_opts.execute(&self.global_opts),
             SubCommands::Init(init_opts) => init_opts.execute(),
@@ -61,6 +63,7 @@ impl TmsuOptions {
 
 #[derive(Debug, StructOpt)]
 enum SubCommands {
+    Copy(copy::CopyOptions),
     Delete(delete::DeleteOptions),
     Info(info::InfoOptions),
     Init(init::InitOptions),
