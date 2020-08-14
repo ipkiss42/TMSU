@@ -6,6 +6,7 @@ mod info;
 mod init;
 mod merge;
 mod rename;
+mod tags;
 mod values;
 
 use std::env;
@@ -60,6 +61,7 @@ impl TmsuOptions {
             SubCommands::Init(init_opts) => init_opts.execute(),
             SubCommands::Merge(merge_opts) => merge_opts.execute(&self.global_opts),
             SubCommands::Rename(rename_opts) => rename_opts.execute(&self.global_opts),
+            SubCommands::Tags(tags_opts) => tags_opts.execute(&self.global_opts),
             SubCommands::Values(values_opts) => values_opts.execute(&self.global_opts),
         }
     }
@@ -75,6 +77,7 @@ enum SubCommands {
     Init(init::InitOptions),
     Merge(merge::MergeOptions),
     Rename(rename::RenameOptions),
+    Tags(tags::TagsOptions),
     Values(values::ValuesOptions),
 }
 

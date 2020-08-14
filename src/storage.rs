@@ -10,6 +10,7 @@ pub mod value;
 
 use std::iter;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use crate::entities::{FileId, OptionalValueId, TagId, ValueId};
 use crate::errors::*;
@@ -17,7 +18,10 @@ use crate::path::CanonicalPath;
 
 pub struct Storage {
     pub db_path: CanonicalPath,
-    pub root_path: PathBuf,
+    // The root path is stored as a Rc, because it is immutable and will likely be shared with many
+    // ScopedPath instances. These instances cannot use a simple reference (i.e. they need shared
+    // ownership), because they can outlive the "api" layer where the Storage is created.
+    pub root_path: Rc<CanonicalPath>,
     conn: rusqlite::Connection,
 }
 
@@ -44,8 +48,8 @@ impl Storage {
             .map_err(|_| ErrorKind::NoDatabaseFound(db_path.to_path_buf()))?;
 
         let mut res = Storage {
-            root_path: determine_root_path(&db_path)?,
-            db_path,
+            root_path: Rc::new(CanonicalPath::new(determine_root_path(&db_path)?)?),
+            db_path: CanonicalPath::new(db_path)?,
             conn,
         };
 
@@ -153,8 +157,17 @@ impl<'a> Transaction<'a> {
     where
         F: FnOnce(Row<'_>) -> Result<T>,
     {
+        self.query_single_params(sql, Self::NO_PARAMS, f)
+    }
+
+    fn query_single_params<T, P, F>(&mut self, sql: &str, params: P, f: F) -> Result<Option<T>>
+    where
+        P: IntoIterator,
+        P::Item: rusqlite::ToSql,
+        F: FnOnce(Row<'_>) -> Result<T>,
+    {
         let mut stmt = self.tx.prepare(sql)?;
-        let mut rows = stmt.query(Self::NO_PARAMS)?;
+        let mut rows = stmt.query(params)?;
 
         rows.next()?.map(|r| Row::new(r)).map(f).transpose()
     }
@@ -198,6 +211,16 @@ fn generate_placeholders<'a>(values: &'a [&str]) -> Result<(String, Vec<&'a dyn 
     Ok((placeholders.join(","), params))
 }
 
+/// Convert an OsStr into a string. Note that this conversion can fail.
+/// TODO: does this really work on Windows? If not, what to do instead?
+fn path_to_sql<'a, P: 'a + AsRef<Path>>(path: P) -> Result<String> {
+    Ok(path
+        .as_ref()
+        .to_str()
+        .ok_or_else(|| Error::from("Cannot convert to str"))?
+        .to_string())
+}
+
 /// Simple wrapper around a rusqlite::Row, mostly to avoid explicit error conversions in callbacks.
 /// It's not clear whether this is really worth it...
 struct Row<'a>(&'a rusqlite::Row<'a>);
@@ -217,6 +240,12 @@ impl<'a> Row<'a> {
         T: rusqlite::types::FromSql,
     {
         Ok(self.0.get(index)?)
+    }
+
+    fn get_u64<I: rusqlite::RowIndex>(&self, index: I) -> Result<u64> {
+        let tmp: i64 = self.0.get(index)?;
+        // Force cast to usize: we don't expect negative values
+        Ok(tmp as u64)
     }
 }
 

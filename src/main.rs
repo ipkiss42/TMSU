@@ -8,6 +8,11 @@ use log::{LevelFilter, Log};
 
 use crate::cli::TmsuOptions;
 
+// Test utilities are public but only compiled when building/running tests
+#[cfg(test)]
+#[macro_use]
+pub(crate) mod test_utils;
+
 mod api;
 mod cli;
 mod entities;
