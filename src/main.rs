@@ -1,15 +1,65 @@
-extern crate clap;
+#[macro_use]
+extern crate log;
 
-use clap::{App, AppSettings, Arg, SubCommand};
+use std::io::Write;
+
+use env_logger::{Builder, Env};
+use log::{LevelFilter, Log};
+
+use crate::cli::TmsuOptions;
+
+mod api;
+mod cli;
+mod errors;
+mod path;
+mod storage;
 
 fn main() {
-    let matches = App::new("TMSU").version("1.0.0")
-                                  .template("{bin}\n\n{subcommands}\n\nGlobal options:\n\n{flags}\n\n{after-help}")
-                                  .after_help("Specify subcommand name for detailed help on a particular subcommand, e.g. tmsu help files")
-                                  .arg(Arg::with_name("verbose").short("v")
-                                                                .long("verbose")
-                                                                .help("Show verbose messages"))
-                                  .subcommand(SubCommand::with_name("config").about("Views or amends database sesttings"))
-                                  .subcommand(SubCommand::with_name("files").about("Lists files with particular tags"))
-                                  .get_matches();
+    let opts = TmsuOptions::parse();
+
+    initialize_logging(opts.verbose_level());
+
+    // Parse CLI args and dispatch to the right subcommand
+    let result = opts.run();
+
+    // If there is an error, print it and exit with a non-zero error code
+    cli::print_error(result);
+}
+
+fn initialize_logging(extra_verbosity_level: u8) {
+    // Print at warning level by default
+    let filter = match extra_verbosity_level {
+        0 => "tmsu=warn",
+        1 => "tmsu=info",
+        2 => "tmsu=debug",
+        _ => "tmsu=trace",
+    };
+
+    // Warning messages are formatted using a minimalistic formatter, to allow outputting them on
+    // the console via the warn! macro.
+    // FIXME: this is a temporary hack, until warnings are handled in a better way
+    let warn_logger = create_builder(filter)
+        .format(|buf, record| {
+            let warn_style = buf.default_level_style(record.level());
+            writeln!(buf, "{}: {}", warn_style.value("tmsu"), record.args())
+        })
+        .build();
+    let default_logger = create_builder(filter).build();
+
+    // Initialize the global logger
+    create_builder(filter)
+        .format(move |_buf, record| {
+            if record.level() == LevelFilter::Warn {
+                warn_logger.log(record);
+            } else {
+                default_logger.log(record);
+            }
+            Ok(())
+        })
+        .init();
+}
+
+fn create_builder(filter: &str) -> Builder {
+    let env = Env::new().filter_or("RUST_LOG", filter);
+    env_logger::from_env(env)
 }
