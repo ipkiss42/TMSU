@@ -1,8 +1,11 @@
 //! This module contains various utility functions and macros,
 //! intended to be used in unit tests only.
 
+use std::env;
 use std::fs;
 use std::path::Path;
+
+use crate::errors::*;
 
 /// Join several parts of a path into a single PathBuf
 /// Copied from https://stackoverflow.com/a/40567215/2292504
@@ -36,4 +39,26 @@ where
     }
 
     std::os::unix::fs::symlink(src, dst).unwrap();
+}
+
+// Create a temporary directory and call the callback, making sure to
+// delete the directory if there was no failure
+pub fn within_temp_directory<P, F>(dir_name: P, callback: F) -> Result<()>
+where
+    P: AsRef<Path>,
+    F: FnOnce(&Path) -> Result<()>,
+{
+    let directory = env::temp_dir().join(dir_name);
+
+    // (Re-)create the directory structure
+    if directory.exists() {
+        fs::remove_dir_all(&directory)?;
+    }
+    fs::create_dir_all(&directory)?;
+
+    callback(&directory)?;
+
+    // Clean up on success
+    fs::remove_dir_all(&directory)?;
+    Ok(())
 }
