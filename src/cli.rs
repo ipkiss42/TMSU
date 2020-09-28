@@ -7,6 +7,7 @@ mod info;
 mod init;
 mod merge;
 mod rename;
+mod status;
 mod tags;
 mod untagged;
 mod values;
@@ -65,6 +66,7 @@ impl TmsuOptions {
             SubCommands::Init(init_opts) => init_opts.execute(),
             SubCommands::Merge(merge_opts) => merge_opts.execute(&self.global_opts),
             SubCommands::Rename(rename_opts) => rename_opts.execute(&self.global_opts),
+            SubCommands::Status(status_opts) => status_opts.execute(&self.global_opts),
             SubCommands::Tags(tags_opts) => tags_opts.execute(&self.global_opts),
             SubCommands::Untagged(untagged_opts) => untagged_opts.execute(&self.global_opts),
             SubCommands::Values(values_opts) => values_opts.execute(&self.global_opts),
@@ -83,6 +85,7 @@ enum SubCommands {
     Init(init::InitOptions),
     Merge(merge::MergeOptions),
     Rename(rename::RenameOptions),
+    Status(status::StatusOptions),
     Tags(tags::TagsOptions),
     Untagged(untagged::UntaggedOptions),
     Values(values::ValuesOptions),

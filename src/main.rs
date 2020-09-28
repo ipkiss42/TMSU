@@ -20,6 +20,7 @@ mod errors;
 mod path;
 mod query;
 mod storage;
+mod tree;
 
 fn main() {
     let opts = TmsuOptions::parse();
