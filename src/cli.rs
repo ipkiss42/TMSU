@@ -10,6 +10,7 @@ mod rename;
 mod repair;
 mod status;
 mod tags;
+mod untag;
 mod untagged;
 mod values;
 
@@ -24,6 +25,7 @@ use structopt::clap::arg_enum;
 use structopt::clap::AppSettings::{ColoredHelp, UnifiedHelpMessage, VersionlessSubcommands};
 use structopt::StructOpt;
 
+use crate::api;
 use crate::errors::*;
 use crate::path::AbsPath;
 
@@ -70,6 +72,7 @@ impl TmsuOptions {
             SubCommands::Repair(repair_opts) => repair_opts.execute(&self.global_opts),
             SubCommands::Status(status_opts) => status_opts.execute(&self.global_opts),
             SubCommands::Tags(tags_opts) => tags_opts.execute(&self.global_opts),
+            SubCommands::Untag(untag_opts) => untag_opts.execute(&self.global_opts),
             SubCommands::Untagged(untagged_opts) => untagged_opts.execute(&self.global_opts),
             SubCommands::Values(values_opts) => values_opts.execute(&self.global_opts),
         }
@@ -90,6 +93,7 @@ enum SubCommands {
     Repair(repair::RepairOptions),
     Status(status::StatusOptions),
     Tags(tags::TagsOptions),
+    Untag(untag::UntagOptions),
     Untagged(untagged::UntaggedOptions),
     Values(values::ValuesOptions),
 }
@@ -337,7 +341,6 @@ struct TagAndValueNames {
     value_name: Option<String>,
 }
 
-use crate::api;
 impl From<TagAndValueNames> for api::TagAndOptionalValue {
     fn from(tag_and_value_names: TagAndValueNames) -> Self {
         api::TagAndOptionalValue {
@@ -394,6 +397,73 @@ impl str::FromStr for TagAndValueNames {
             },
         })
     }
+}
+
+/// Tokenize a string representing tags.
+/// This is the exact same algorithm as in the Go implementation, for backwards-compatibility
+/// reasons, but we should consider one or more of these changes:
+///  * Stop using quotes for grouping, because they add a lot of complexity. Using "\ " is enough.
+///  * Avoid parsing altogether: structopt/clap allows multiple parameters for an option
+fn tokenize_tag_string(tag_str: &str) -> Vec<String> {
+    let mut tokens = vec![];
+    let mut curr_token = String::from("");
+    let mut quote = None;
+    let mut escape = false;
+
+    for chr in tag_str.chars() {
+        if escape {
+            if let Some(quote) = quote {
+                // Only the current quote character and backslash can be escaped inside a quote
+                if chr == quote || chr == '\\' {
+                    curr_token.push(chr);
+                } else {
+                    curr_token.push('\\');
+                    curr_token.push(chr);
+                }
+            } else {
+                // Only ", ', \, space and tab can be escaped
+                match chr {
+                    '"' | '\'' | '\\' | ' ' | '\t' => curr_token.push(chr),
+                    _ => {
+                        curr_token.push('\\');
+                        curr_token.push(chr);
+                    }
+                }
+            }
+
+            escape = false;
+            continue;
+        }
+
+        if chr == '\\' {
+            escape = true;
+        } else if let Some(q) = quote {
+            if chr == q {
+                tokens.push(curr_token);
+                curr_token = String::from("");
+                quote = None;
+            } else {
+                curr_token.push(chr);
+            }
+        } else {
+            match chr {
+                '"' | '\'' => quote = Some(chr),
+                ' ' | '\t' => {
+                    if !curr_token.is_empty() {
+                        tokens.push(curr_token);
+                        curr_token = String::from("");
+                    }
+                }
+                _ => curr_token.push(chr),
+            }
+        }
+    }
+
+    if !curr_token.is_empty() {
+        tokens.push(curr_token);
+    }
+
+    tokens
 }
 
 #[cfg(test)]
@@ -517,5 +587,45 @@ mod tests {
         assert_rel_path("/some/cheese/", "../path");
         assert_rel_path("/some/cheese/sandwich", "/some/path");
         assert_rel_path("/some/cheese/sandwich/", "/some/path");
+    }
+
+    // In Vim, try the following command for improved readability of these tests:
+    // :match Keyword /\(r#"\|"#\)/
+    #[test]
+    fn test_tokenize_tag_string() {
+        // Whitespace handling: only ' ' and '\t' are special
+        assert_eq!(tokenize_tag_string(r#" a b c "#), vec!["a", "b", "c"]);
+        assert_eq!(tokenize_tag_string(" a\t\r \nb "), vec!["a", "\r", "\nb"]);
+
+        // Grouping
+        assert_eq!(tokenize_tag_string(r#"'a b'"#), vec!["a b"]);
+        assert_eq!(tokenize_tag_string(r#""a b""#), vec!["a b"]);
+        assert_eq!(tokenize_tag_string(r#"a\ b"#), vec!["a b"]);
+        // Weird groupings, but supported in the Go implementation...
+        assert_eq!(tokenize_tag_string(r#"a' b'"#), vec!["a b"]);
+        assert_eq!(tokenize_tag_string(r#"a" b""#), vec!["a b"]);
+        // ... unlike their symmetric counterparts!
+        assert_eq!(tokenize_tag_string(r#"'a 'b"#), vec!["a ", "b"]);
+        assert_eq!(tokenize_tag_string(r#""a "b"#), vec!["a ", "b"]);
+        // Also not grouping
+        assert_eq!(tokenize_tag_string(r#""a "' b'"#), vec!["a ", " b"]);
+        assert_eq!(tokenize_tag_string(r#""a"'b'"#), vec!["a", "b"]);
+
+        // Only top-level substrings lose their quotes
+        assert_eq!(tokenize_tag_string(r#"'a' " b "#), vec!["a", " b "]);
+        assert_eq!(tokenize_tag_string(r#"'a "b"'"#), vec![r#"a "b""#]);
+        assert_eq!(tokenize_tag_string(r#""a 'b'""#), vec![r#"a 'b'"#]);
+
+        // Unclosed substrings implicitly extend until the end of the input
+        assert_eq!(tokenize_tag_string(r#"a "b 'c'"#), vec!["a", "b 'c'"]);
+        assert_eq!(tokenize_tag_string(r#"a 'b "c""#), vec!["a", r#"b "c""#]);
+
+        // Escaping inside substrings is preserved except for '\' and the current quote sign
+        assert_eq!(tokenize_tag_string(r#"'\'a\''"#), vec![r#"'a'"#]);
+        assert_eq!(tokenize_tag_string(r#"'\a\ \"\'\\'"#), vec![r#"\a\ \"'\"#]);
+        assert_eq!(tokenize_tag_string(r#""\a\ \"\'\\""#), vec![r#"\a\ "\'\"#]);
+
+        // Escaping outside substrings is for '\', ' ' and both types of quotes
+        assert_eq!(tokenize_tag_string(r#"\a\ \"\'\\"#), vec![r#"\a "'\"#]);
     }
 }

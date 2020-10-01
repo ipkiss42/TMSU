@@ -10,6 +10,7 @@ pub mod rename;
 pub mod repair;
 pub mod status;
 pub mod tags;
+pub mod untag;
 pub mod untagged;
 pub mod values;
 
@@ -21,7 +22,7 @@ use crate::entities::{self, settings::Settings, Tag, Value};
 use crate::errors::*;
 use crate::storage::{self, Transaction};
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct TagAndOptionalValue {
     pub tag_name: String,
     pub value_name: Option<String>,
